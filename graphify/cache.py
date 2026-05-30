@@ -12,6 +12,7 @@ from pathlib import Path
 # shared-output setups. Accepts a relative name ("graphify-out-feature") or an
 # absolute path ("/shared/graphify-out").
 _GRAPHIFY_OUT = os.environ.get("GRAPHIFY_OUT", "graphify-out")
+_AST_CACHE_VERSION = "ast-v2-member-calls-lsp-ranges"
 
 
 def _body_content(content: bytes) -> bytes:
@@ -241,6 +242,10 @@ def load_cached(path: Path, root: Path = Path("."), kind: str = "ast") -> dict |
     if entry.exists():
         try:
             result = json.loads(entry.read_text(encoding="utf-8"))
+            if kind == "ast":
+                if not isinstance(result, dict) or result.get("_cache_version") != _AST_CACHE_VERSION:
+                    return None
+                result.pop("_cache_version", None)
         except (json.JSONDecodeError, OSError):
             return None
         # Re-anchor relative source_file fields so callers see the same
@@ -255,6 +260,9 @@ def load_cached(path: Path, root: Path = Path("."), kind: str = "ast") -> dict |
         if legacy.exists():
             try:
                 result = json.loads(legacy.read_text(encoding="utf-8"))
+                if not isinstance(result, dict) or result.get("_cache_version") != _AST_CACHE_VERSION:
+                    return None
+                result.pop("_cache_version", None)
             except (json.JSONDecodeError, OSError):
                 return None
             if isinstance(result, dict):
@@ -291,6 +299,8 @@ def save_cached(path: Path, result: dict, root: Path = Path("."), kind: str = "a
         import copy as _copy
         on_disk = _copy.deepcopy(result)
         _relativize_source_files_in(on_disk, root)
+    if kind == "ast" and isinstance(on_disk, dict):
+        on_disk["_cache_version"] = _AST_CACHE_VERSION
     h = file_hash(p, root)
     target_dir = cache_dir(root, kind)
     entry = target_dir / f"{h}.json"
