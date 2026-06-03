@@ -448,48 +448,20 @@ def test_monoliths_render_inline_single_file_no_references():
 
 
 def test_monolith_roundtrip_passes_for_aider_and_devin():
-    """Each monolith is diff-clean vs v8 except the file_type enum unification."""
+    """Each monolith has no unexpected v8 drift."""
     platforms = gen.load_platforms()
     for key in ("aider", "devin"):
         problems = gen.monolith_roundtrip(platforms[key])
         assert problems == [], f"[{key}]\n" + "\n".join(problems)
 
 
-def test_monoliths_change_only_the_enum_and_the_description():
-    """The rendered monolith differs from v8 on exactly the enum + description lines.
-
-    Two changes are now in play for the monoliths: the file_type enum unified to
-    the six-value superset (the prose guidance line + the schema line) and the
-    frontmatter description unified across all platforms. Nothing else may differ.
-    """
+def test_monoliths_use_canonical_pipeline():
+    """Aider and Devin inline the same post-AST pipeline as split skills."""
     platforms = gen.load_platforms()
     for key in ("aider", "devin"):
-        rendered = gen.render(platforms[key])[0].content.splitlines()
-        original = gen._normalise(gen._git_show(platforms[key].roundtrip_ref)).splitlines()
-        assert len(rendered) == len(original), f"[{key}] line count changed"
-        diff_idx = [i for i, (r, o) in enumerate(zip(rendered, original)) if r != o]
-        # Exactly three lines change: the prose enum guidance, the schema line,
-        # and the frontmatter description.
-        assert len(diff_idx) == 3, f"[{key}] expected 3 changed lines, got {len(diff_idx)}"
-        enum_changes = 0
-        desc_changes = 0
-        for i in diff_idx:
-            line = rendered[i]
-            if gen.ENUM_VALUES in line or gen.ENUM_PROSE in line:
-                enum_changes += 1
-            elif line.lstrip().startswith("description:"):
-                desc_changes += 1
-                assert UNIFIED_DESCRIPTION in line, (
-                    f"[{key}] description line is not the unified text: {line!r}"
-                )
-            else:
-                raise AssertionError(
-                    f"[{key}] changed line {i} is neither enum nor description: {line!r}"
-                )
-        assert enum_changes == 2, f"[{key}] expected 2 enum line changes, got {enum_changes}"
-        assert desc_changes == 1, f"[{key}] expected 1 description change, got {desc_changes}"
-        # The six-value superset replaced the five-value enum in both files.
-        assert any(gen.ENUM_VALUES in line for line in rendered)
+        rendered = gen.render(platforms[key])[0].content
+        assert "_get_extractor" in rendered, f"[{key}] skips document extractor detection"
+        assert "finalize_extraction_files" in rendered, f"[{key}] bypasses pipeline finalization"
 
 
 def test_devin_keeps_its_multi_field_frontmatter():

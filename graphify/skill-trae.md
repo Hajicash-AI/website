@@ -161,9 +161,9 @@ Print it once, then continue. If `GEMINI_API_KEY` or `GOOGLE_API_KEY` IS set, us
 
 Note: Parallelizing AST + semantic saves 5-15s on large corpora. AST is deterministic and fast; start it while subagents are processing docs/papers.
 
-#### Part A - Structural extraction for code and supported document files
+#### Part A - Structural extraction for code files
 
-For any code files and structurally supported document files detected, run AST extraction in parallel with Part B subagents:
+For any code files detected, run AST extraction in parallel with Part B subagents:
 
 ```bash
 $(cat graphify-out/.graphify_python) -c "
@@ -173,10 +173,9 @@ from pathlib import Path
 import json
 
 code_files = []
-detect = json.loads(Path('graphify-out/.graphify_detect.json').read_text(encoding="utf-8"))
+detect = json.loads(Path('graphify-out/.graphify_detect.json').read_text(encoding=\"utf-8\"))
 for f in detect.get('files', {}).get('code', []):
     code_files.extend(collect_files(Path(f)) if Path(f).is_dir() else [Path(f)])
-
 for f in detect.get('files', {}).get('document', []):
     p = Path(f)
     if _get_extractor(p) is not None:
@@ -184,13 +183,16 @@ for f in detect.get('files', {}).get('document', []):
 
 if code_files:
     result = extract(code_files, cache_root=Path('.'))
-    Path('graphify-out/.graphify_ast.json').write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(f'AST: {len(result["nodes"])} nodes, {len(result["edges"])} edges')
+    Path('graphify-out/.graphify_ast.json').write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding=\"utf-8\")
+    node_count = len(result['nodes'])
+    edge_count = len(result['edges'])
+    print(f'AST: {node_count} nodes, {edge_count} edges')
 else:
-    Path('graphify-out/.graphify_ast.json').write_text(json.dumps({'nodes':[],'edges':[],'input_tokens':0,'output_tokens':0}, ensure_ascii=False), encoding="utf-8")
+    Path('graphify-out/.graphify_ast.json').write_text(json.dumps({'nodes':[],'edges':[],'input_tokens':0,'output_tokens':0}, ensure_ascii=False), encoding=\"utf-8\")
     print('No structurally extractable files - skipping AST extraction')
 "
 ```
+
 #### Part B - Semantic extraction (parallel subagents)
 
 **Fast path:** If detection found zero docs, papers, and images (code-only corpus), skip Part B entirely and go straight to Part C. AST handles code - there is nothing for semantic subagents to do.
@@ -338,22 +340,20 @@ Clean up temp files: `rm -f graphify-out/.graphify_cached.json graphify-out/.gra
 
 ```bash
 $(cat graphify-out/.graphify_python) -c "
-from pathlib import Path
+import sys, json
 from graphify.pipeline import finalize_extraction_files
+from pathlib import Path
 
 merged, lsp_summary, stats = finalize_extraction_files(
-    ast_path=Path('graphify-out/.graphify_ast.json'),
-    semantic_path=Path('graphify-out/.graphify_semantic.json'),
-    output_path=Path('graphify-out/.graphify_extract.json'),
     root=Path('INPUT_PATH'),
     graphify_out=Path('graphify-out'),
 )
-print(f"Merged: {stats['total_nodes']} nodes, {stats['total_edges']} edges ({stats['ast_nodes']} AST + {stats['semantic_nodes']} semantic)")
-lsp_line = lsp_summary.brief_line()
-if lsp_line:
-    print(lsp_line)
+print(f'Combined: {stats[\"nodes\"]} nodes, {stats[\"edges\"]} edges')
+if lsp_summary.get('hooks_enabled'):
+    print(f'LSP hooks: {len(lsp_summary.get(\"hooks\", []))} hook(s), {lsp_summary.get(\"merged_edges\", 0)} edge(s)')
 "
 ```
+
 ### Step 4 - Build graph, cluster, analyze, generate outputs
 
 **Before starting:** note whether `--directed` was given. If so, pass `directed=True` to `build_from_json()` in the code block below. This builds a `DiGraph` that preserves edge direction (source→target) instead of the default undirected `Graph`.

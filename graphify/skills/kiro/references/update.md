@@ -80,14 +80,16 @@ fi
 ```
 
 
-If `code_only` is True, merge the AST-only result into the existing graph:
+Then:
 
 ```bash
 $(cat graphify-out/.graphify_python) -c "
+import json
+from pathlib import Path
 from graphify.pipeline import merge_update_files
 
 merged_out, stats = merge_update_files(root='INPUT_PATH')
-print(f'[graphify update] Merged extraction written ({stats["nodes"]} nodes, {stats["edges"]} edges)')
+print(f'[graphify update] Merged extraction written ({stats[\"nodes\"]} nodes, {stats[\"edges\"]} edges)')
 if stats.get('manifest_saved'):
     print('[graphify update] Manifest saved.')
 "

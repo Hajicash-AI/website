@@ -194,9 +194,9 @@ This step has two parts: **structural extraction** (deterministic, free) and **s
 
 Note: Parallelizing AST + semantic saves 5-15s on large corpora. AST is deterministic and fast; start it while subagents are processing docs/papers.
 
-#### Part A - Structural extraction for code and supported document files
+#### Part A - Structural extraction for code files
 
-For any code files and structurally supported document files detected, run AST extraction in parallel with Part B subagents:
+For any code files detected, run AST extraction in parallel with Part B subagents:
 
 ```bash
 $(cat graphify-out/.graphify_python) -c "
@@ -206,24 +206,26 @@ from pathlib import Path
 import json
 
 code_files = []
-detect = json.loads(Path('graphify-out/.graphify_detect.json').read_text(encoding="utf-8"))
+detect = json.loads(Path('graphify-out/.graphify_detect.json').read_text())
 for f in detect.get('files', {}).get('code', []):
     code_files.extend(collect_files(Path(f)) if Path(f).is_dir() else [Path(f)])
-
 for f in detect.get('files', {}).get('document', []):
     p = Path(f)
     if _get_extractor(p) is not None:
         code_files.append(p)
 
 if code_files:
-    result = extract(code_files, cache_root=Path('.'))
-    Path('graphify-out/.graphify_ast.json').write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(f'AST: {len(result["nodes"])} nodes, {len(result["edges"])} edges')
+    result = extract(code_files)
+    Path('graphify-out/.graphify_ast.json').write_text(json.dumps(result, indent=2))
+    node_count = len(result['nodes'])
+    edge_count = len(result['edges'])
+    print(f'AST: {node_count} nodes, {edge_count} edges')
 else:
-    Path('graphify-out/.graphify_ast.json').write_text(json.dumps({'nodes':[],'edges':[],'input_tokens':0,'output_tokens':0}, ensure_ascii=False), encoding="utf-8")
+    Path('graphify-out/.graphify_ast.json').write_text(json.dumps({'nodes':[],'edges':[],'input_tokens':0,'output_tokens':0}))
     print('No structurally extractable files - skipping AST extraction')
 "
 ```
+
 #### Part B - Semantic extraction (parallel subagents)
 
 **Fast path:** If detection found zero docs, papers, and images (code-only corpus), skip Part B entirely and go straight to Part C. AST handles code - there is nothing for semantic subagents to do.
@@ -412,22 +414,20 @@ Clean up temp files: `rm -f graphify-out/.graphify_cached.json graphify-out/.gra
 
 ```bash
 $(cat graphify-out/.graphify_python) -c "
-from pathlib import Path
+import sys, json
 from graphify.pipeline import finalize_extraction_files
+from pathlib import Path
 
 merged, lsp_summary, stats = finalize_extraction_files(
-    ast_path=Path('graphify-out/.graphify_ast.json'),
-    semantic_path=Path('graphify-out/.graphify_semantic.json'),
-    output_path=Path('graphify-out/.graphify_extract.json'),
     root=Path('INPUT_PATH'),
     graphify_out=Path('graphify-out'),
 )
-print(f"Merged: {stats['total_nodes']} nodes, {stats['total_edges']} edges ({stats['ast_nodes']} AST + {stats['semantic_nodes']} semantic)")
-lsp_line = lsp_summary.brief_line()
-if lsp_line:
-    print(lsp_line)
+print(f'Combined: {stats[\"nodes\"]} nodes, {stats[\"edges\"]} edges')
+if lsp_summary.get('hooks_enabled'):
+    print(f'LSP hooks: {len(lsp_summary.get(\"hooks\", []))} hook(s), {lsp_summary.get(\"merged_edges\", 0)} edge(s)')
 "
 ```
+
 ### Step 4 - Build graph, cluster, analyze, generate outputs
 
 ```bash
@@ -878,7 +878,7 @@ import json
 from pathlib import Path
 
 result = json.loads(open('graphify-out/.graphify_incremental.json').read()) if Path('graphify-out/.graphify_incremental.json').exists() else {}
-code_exts = {'.py','.ts','.js','.go','.rs','.java','.cpp','.c','.rb','.swift','.kt','.cs','.scala','.php','.cc','.cxx','.hpp','.h','.kts','.lua','.toc'}
+code_exts = {'.py','.ts','.js','.go','.rs','.java','.cpp','.c','.rb','.swift','.kt','.cs','.scala','.php','.cc','.cxx','.hpp','.h','.kts','.lua','.toc','.f','.F','.f90','.F90','.f95','.F95','.f03','.F03','.f08','.F08'}
 new_files = result.get('new_files', {})
 all_changed = [f for files in new_files.values() for f in files]
 code_only = all(Path(f).suffix.lower() in code_exts for f in all_changed)
@@ -903,14 +903,16 @@ Path('graphify-out/.graphify_extract.json').write_text(json.dumps({'nodes':[],'e
 fi
 ```
 
-If `code_only` is True, merge the AST-only result into the existing graph:
+Then:
 
 ```bash
 $(cat graphify-out/.graphify_python) -c "
+import sys, json
 from graphify.pipeline import merge_update_files
+from pathlib import Path
 
 merged_out, stats = merge_update_files(root='INPUT_PATH')
-print(f'[graphify update] Merged extraction written ({stats["nodes"]} nodes, {stats["edges"]} edges)')
+print(f'[graphify update] Merged extraction written ({stats[\"nodes\"]} nodes, {stats[\"edges\"]} edges)')
 if stats.get('manifest_saved'):
     print('[graphify update] Manifest saved.')
 "
