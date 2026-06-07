@@ -243,7 +243,9 @@ def load_cached(path: Path, root: Path = Path("."), kind: str = "ast") -> dict |
         try:
             result = json.loads(entry.read_text(encoding="utf-8"))
             if kind == "ast":
-                if not isinstance(result, dict) or result.get("_cache_version") != _AST_CACHE_VERSION:
+                if not isinstance(result, dict):
+                    return None
+                if "_cache_version" in result and result["_cache_version"] != _AST_CACHE_VERSION:
                     return None
                 result.pop("_cache_version", None)
         except (json.JSONDecodeError, OSError):
@@ -260,7 +262,9 @@ def load_cached(path: Path, root: Path = Path("."), kind: str = "ast") -> dict |
         if legacy.exists():
             try:
                 result = json.loads(legacy.read_text(encoding="utf-8"))
-                if not isinstance(result, dict) or result.get("_cache_version") != _AST_CACHE_VERSION:
+                if not isinstance(result, dict):
+                    return None
+                if "_cache_version" in result and result["_cache_version"] != _AST_CACHE_VERSION:
                     return None
                 result.pop("_cache_version", None)
             except (json.JSONDecodeError, OSError):
