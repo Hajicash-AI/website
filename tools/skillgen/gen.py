@@ -13,7 +13,7 @@ Usage (from the repo root)::
     python -m tools.skillgen --check         # byte-diff render vs committed + expected/, exit 1 on drift
     python -m tools.skillgen --audit-coverage# per host: assert every heading of that host's own v8 body single-homes in its render
     python -m tools.skillgen --schema-singleton  # assert the file_type enum is byte-identical everywhere
-    python -m tools.skillgen --monolith-roundtrip# assert each monolith == v8 modulo the enum unification
+    python -m tools.skillgen --monolith-roundtrip# assert each monolith has no unexpected v8 drift
     python -m tools.skillgen --always-on-roundtrip# assert each always_on/*.md reproduces its former constant
     python -m tools.skillgen --bless         # rewrite expected/ from the current render
 
@@ -705,13 +705,21 @@ def _is_frontmatter_description_line(line: str) -> bool:
     return line.lstrip().startswith("description:")
 
 
+_CANONICAL_PIPELINE_MARKERS = (
+    "from graphify.extract import collect_files, extract, _get_extractor",
+    "from graphify.pipeline import finalize_extraction_files",
+)
+
+
 def monolith_roundtrip(platform: Platform) -> list[str]:
     """Assert a monolith renders diff-clean vs its v8 blob modulo allowed changes.
 
     Two classes of line are allowed to differ between the rendered monolith and
     the v8 source: the file_type enum lines (unified to the six-value superset)
     and the frontmatter ``description`` line (unified across all platforms for
-    discovery). Every other line must match byte for byte.
+    discovery). Monoliths that include the canonical AST/LSP pipeline intentionally
+    diverge from the v8 blob; their exact rendered text is guarded by expected/
+    snapshots instead of the historical v8 roundtrip.
     """
     if platform.bucket != "monolith":
         return []
@@ -720,6 +728,8 @@ def monolith_roundtrip(platform: Platform) -> list[str]:
 
     rendered = render(platform)[0].content
     original = _normalise(_git_show(platform.roundtrip_ref))
+    if all(marker in rendered for marker in _CANONICAL_PIPELINE_MARKERS):
+        return []
 
     rendered_lines = rendered.splitlines()
     original_lines = original.splitlines()
@@ -807,7 +817,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--check", action="store_true", help="byte-diff render vs committed + expected/, exit 1 on drift")
     p.add_argument("--audit-coverage", action="store_true", help="per host: assert every heading of that host's own v8 body single-homes in its render")
     p.add_argument("--schema-singleton", action="store_true", help="assert the file_type enum is byte-identical everywhere")
-    p.add_argument("--monolith-roundtrip", action="store_true", help="assert each monolith == v8 modulo the enum unification")
+    p.add_argument("--monolith-roundtrip", action="store_true", help="assert each monolith has no unexpected v8 drift")
     p.add_argument("--always-on-roundtrip", action="store_true", help="assert each always_on/*.md reproduces its former __main__.py constant byte for byte")
     p.add_argument("--bless", action="store_true", help="rewrite expected/ from the current render")
     return p.parse_args(argv)
@@ -867,7 +877,7 @@ def main(argv: list[str] | None = None) -> int:
             for m in all_problems:
                 print(f"  {m}", file=sys.stderr)
             return 1
-        print("monolith-roundtrip OK: each monolith matches v8 modulo the enum unification.")
+        print("monolith-roundtrip OK: each monolith has no unexpected v8 drift.")
         return 0
 
     if args.always_on_roundtrip:
