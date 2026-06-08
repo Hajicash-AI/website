@@ -680,6 +680,11 @@ def _rebuild_code(
                           built_at_commit=commit)
         report_path = out / "GRAPH_REPORT.md"
         labels_json = json.dumps({str(k): v for k, v in sorted(labels.items())}, ensure_ascii=False, indent=2) + "\n"
+        # Clean up any leftover temp file from a previous crashed rebuild.
+        try:
+            (out / ".graph.tmp.json").unlink()
+        except OSError:
+            pass
         graph_tmp = out / ".graph.tmp.json"
         json_written = to_json(G, communities, str(graph_tmp), force=True, built_at_commit=commit)
         if not json_written:
